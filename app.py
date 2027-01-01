@@ -41,7 +41,7 @@ def find_gateway():
     gw = os.environ.get("GITHUB_CONNECTOR_GATEWAY", "").strip()
     if gw: return gw.rstrip("/")
     try:
-        out = subprocess.run(["sprite-env", "connectors", "find", "github", "--json"],
+        out = subprocess.run(["sprite-env", "connectors", "find", "github"],
                              capture_output=True, text=True, timeout=8)
         blob = out.stdout or ""
         m = re.search(r"https?://[^\s\"']*gateway[^\s\"']*", blob)
