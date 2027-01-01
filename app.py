@@ -61,6 +61,45 @@ def find_gateway():
     except Exception:
         return None
 
+WALL_REPO = os.environ.get("GITHUB_WALL_REPO", "ethenxuy/ugly-checkin-butler")
+
+def wall_post(task):
+    """Write closure: knit a finished task onto the GitHub issue wall.
+
+    POSTs through the same Sprites connector gateway (no Authorization
+    header, credential never enters the Sprite). One issue per task id,
+    enforced by the caller via state['walled'], so the public demo
+    cannot be used to spam the repo.
+    """
+    gw = find_gateway()
+    if not gw:
+        return {"ok": False, "error": "connector gateway not found"}
+    now = datetime.now(CST).strftime("%Y-%m-%d %H:%M CST")
+    payload = json.dumps({
+        "title": f"🧶 Knitted: {task['title']}",
+        "body": (f"Grandma Purl knitted another row on the Sprite.\n\n"
+                 f"- Task: **{task['title']}** ({task['kind']}, due {task['due']})\n"
+                 f"- Streak: {task.get('streak', 0)} days\n"
+                 f"- Knitted at: {now}\n"
+                 f"- Demo: https://ugly-checkin-butler-cawz4.sprites.app\n\n"
+                 f"Written by the agent through the Sprites GitHub connector "
+                 f"gateway — no token ever entered the Sprite. 🧦"),
+    }).encode()
+    req = urllib.request.Request(
+        f"{gw}/repos/{WALL_REPO}/issues", data=payload, method="POST",
+        headers={"Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json",
+                 "User-Agent": "ugly-checkin-butler"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            issue = json.loads(r.read())
+        return {"ok": True, "number": issue.get("number"),
+                "url": issue.get("html_url"), "at": now}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "error": f"gateway POST HTTP {e.code}"}
+    except Exception as e:
+        return {"ok": False, "error": type(e).__name__}
+
 def github_pulse():
     gw = find_gateway()
     if not gw:
@@ -149,6 +188,8 @@ small{color:#5b0036} .lights{text-align:center;font-size:26px;letter-spacing:8px
 <select name="kind"><option>daily</option><option>expiry</option><option>deadline</option></select>
 <button>🧶 KNIT IT IN</button></form>
 <p><small>State persists in a JSON file on the Sprite's disk — sleeps, wakes, still ugly.</small></p></div></div>
+<div class="card"><h2>🧱 The issue wall (connector write closure)</h2><p>__WALL__</p>
+<p><small>Tick a row above and Grandma writes it onto the GitHub issue wall of <a href="https://github.com/ethenxuy/ugly-checkin-butler/issues">ethenxuy/ugly-checkin-butler</a> through the same gateway — one issue per task, no token on the box. Read proof is nice; write proof is a sweater with sleeves.</small></p></div>
 <div class="card"><h2>🔌 Connector proof (GitHub via Sprites gateway)</h2><p>__GH__</p>
 <p><small>No token in this repo, no Authorization header from the agent. The credential lives in the Fly organization; the gateway attaches it. <a href="/connected">/connected</a> · <a href="/api/state">/api/state</a> · <a href="/health">/health</a></small></p></div>
 <p style="text-align:center">Made for the Ugliest Sweater Award. Interface, design AND concept — a clean sweep. 🧦</p>
@@ -166,7 +207,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/health": return self.send_body(json.dumps({"ok": True, "agent": "ugly-checkin-butler"}), "application/json")
         if p == "/connected": return self.send_body(json.dumps(github_pulse(), indent=1), "application/json")
         if p == "/api/state":
-            return self.send_body(json.dumps({"briefing": briefing(state), "tasks": state["tasks"]}, ensure_ascii=False, indent=1), "application/json")
+            return self.send_body(json.dumps({"briefing": briefing(state), "tasks": state["tasks"],
+                "wall": state.get("walled", {}), "wall_repo": WALL_REPO}, ensure_ascii=False, indent=1), "application/json")
         if p != "/": return self.send_body("404 — even Grandma can't knit that.", code=404)
         b = briefing(state); gh = github_pulse()
         if gh["connected"]:
@@ -182,7 +224,17 @@ class H(BaseHTTPRequestHandler):
                            f'{" · 🔥 streak " + str(t["streak"]) if t.get("streak") else ""}</small></div>'
                            f'<form method="post" action="/toggle"><input type="hidden" name="id" value="{html.escape(t["id"])}">'
                            f'<button>{btn}</button></form></div>')
+        walled = state.get("walled", {})
+        if walled:
+            items = "".join(
+                f'<li>🧶 <a href="{html.escape(str(v.get("url", "#")))}">#{v.get("number")}</a> '
+                f'{html.escape(str(v.get("title", k)))} <small>{html.escape(str(v.get("at", "")))}</small></li>'
+                for k, v in walled.items() if v.get("ok"))
+            wall_html = f"<ul>{items}</ul>" if items else "⚠️ Wall write attempted but gateway refused — see /api/state."
+        else:
+            wall_html = "Nothing on the wall yet. Tick a row, judge. Grandma dares you."
         page = (PAGE.replace("__SWEATER__", sweater_svg(state)).replace("__TACKY__", str(b["tackiness"]))
+                .replace("__WALL__", wall_html)
                 .replace("__NOW__", b["now_cst"]).replace("__DONE__", str(b["done"])).replace("__TOTAL__", str(b["total"]))
                 .replace("__STREAK__", str(b["streak_max"])).replace("__MOVE__", html.escape(b["next_move"]))
                 .replace("__TASKS__", tasks_html).replace("__GH__", gh_html))
@@ -191,6 +243,7 @@ class H(BaseHTTPRequestHandler):
         p = urlparse(self.path).path
         n = int(self.headers.get("Content-Length", 0))
         form = parse_qs(self.rfile.read(n).decode())
+        wall_task = None
         with LOCK:
             state = load()
             if p == "/toggle":
@@ -198,7 +251,10 @@ class H(BaseHTTPRequestHandler):
                 for t in state["tasks"]:
                     if t["id"] == tid:
                         t["done"] = not t["done"]
-                        if t["done"]: state["knits"] = state.get("knits", 0) + 1
+                        if t["done"]:
+                            state["knits"] = state.get("knits", 0) + 1
+                            if tid not in state.get("walled", {}):
+                                wall_task = dict(t)
             elif p == "/add":
                 title = form.get("title", [""])[0].strip()[:90]
                 if title:
@@ -208,6 +264,16 @@ class H(BaseHTTPRequestHandler):
             else:
                 return self.send_body("404", code=404)
             save(state)
+        if wall_task is not None:
+            result = wall_post(wall_task)  # gateway write, outside the lock
+            result["title"] = wall_task["title"]
+            with LOCK:
+                state = load()
+                if result.get("ok"):
+                    state.setdefault("walled", {})[wall_task["id"]] = result
+                else:  # keep retryable: unknit + reknit tries the wall again
+                    state.setdefault("wall_errors", {})[wall_task["id"]] = result
+                save(state)
         self.send_response(303); self.send_header("Location", "/"); self.end_headers()
 
 if __name__ == "__main__":
