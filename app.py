@@ -134,8 +134,9 @@ def briefing(state):
 
 def sweater_svg(state):
     tasks = state["tasks"]
-    rows = []
     palette = ["#ff00a8", "#00ff41", "#ffe600", "#00cfff", "#ff5e00", "#b400ff", "#ff004c"]
+    glyphs = ["v", "V", "x", "✿", "♥", "★", "❄", "♪", "☃", "✚"]
+    rows = []
     for i in range(14):
         y = 70 + i * 18
         cells = []
@@ -143,18 +144,36 @@ def sweater_svg(state):
             t = tasks[(i + j) % len(tasks)] if tasks else None
             c = palette[(i * 3 + j * 5) % len(palette)] if (t and t["done"]) else palette[(i + j) % len(palette)]
             op = "1" if (t and t["done"]) else "0.55"
-            cells.append(f'<text x="{86+j*16}" y="{y}" font-size="15" fill="{c}" opacity="{op}" font-family="monospace">v</text>')
+            g = glyphs[(i * 7 + j * 3) % len(glyphs)]
+            cells.append(f'<text x="{86+j*16}" y="{y}" font-size="15" fill="{c}" opacity="{op}" font-family="monospace">{g}</text>')
         rows.append("".join(cells))
-    bells = "".join(f'<circle cx="{100+i*36}" cy="352" r="7" fill="#ffd700" stroke="#ff00a8" stroke-width="3"/>' for i in range(10))
+    bells = "".join(
+        f'<g class="bell" style="animation-delay:{i*0.13:.2f}s">'
+        f'<circle cx="{100+i*36}" cy="352" r="7" fill="#ffd700" stroke="#ff00a8" stroke-width="3"/></g>'
+        for i in range(10))
+    lights = "".join(
+        f'<circle class="twinkle" style="animation-delay:{i*0.11:.2f}s" cx="{84+i*38}" cy="52" r="6" '
+        f'fill="{palette[i % len(palette)]}" stroke="#fff" stroke-width="2"/>' for i in range(10))
+    snow = "".join(
+        f'<text class="snow" style="animation-delay:{(i*0.37)%3:.2f}s" x="{30+(i*47)%460}" y="-10" '
+        f'font-size="{14+(i%3)*6}" fill="#ffffff" opacity="0.9">❄</text>' for i in range(14))
     return f'''<svg viewBox="0 0 520 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The ugliest sweater">
+<style>
+.bell{{transform-origin:center;transform-box:fill-box;animation:swing .8s ease-in-out infinite alternate}}
+@keyframes swing{{from{{transform:rotate(-24deg)}}to{{transform:rotate(24deg)}}}}
+.twinkle{{animation:tw .6s steps(2) infinite}}@keyframes tw{{50%{{opacity:.1}}}}
+.snow{{animation:fall 3.4s linear infinite}}@keyframes fall{{to{{transform:translateY(400px) rotate(160deg)}}}}
+.hue{{animation:hue 5s linear infinite}}@keyframes hue{{to{{filter:hue-rotate(360deg)}}}}
+</style>
+<g class="hue">
 <rect x="70" y="40" width="380" height="290" rx="28" fill="#123524" stroke="#ff00a8" stroke-width="8" stroke-dasharray="14 7"/>
 <rect x="10" y="70" width="80" height="180" rx="24" fill="#5b0036" stroke="#00ff41" stroke-width="7" transform="rotate(14 50 160)"/>
 <rect x="430" y="70" width="80" height="180" rx="24" fill="#5b0036" stroke="#00ff41" stroke-width="7" transform="rotate(-14 470 160)"/>
 <path d="M205 42 Q260 92 315 42" fill="none" stroke="#ffe600" stroke-width="14"/>
-{''.join(rows)}
+{''.join(rows)}{lights}
 <text x="260" y="205" text-anchor="middle" font-size="30" font-weight="900" fill="#ffffff" stroke="#ff004c" stroke-width="1.5" font-family="Comic Sans MS,cursive">CHECK-IN!</text>
 <text x="260" y="238" text-anchor="middle" font-size="17" fill="#ffe600" font-family="monospace">★ streaks are just rows ★</text>
-{bells}</svg>'''
+{bells}</g>{snow}</svg>'''
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -162,7 +181,12 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 body{margin:0;font-family:'Comic Sans MS','Chalkboard SE',cursive;color:#fff;
 background:repeating-linear-gradient(45deg,#7a003c 0 26px,#0b5d2a 26px 52px,#3b0066 52px 78px,#8a6d00 78px 104px)}
 .wrap{max-width:980px;margin:0 auto;padding:18px}
-h1{font-size:clamp(30px,6vw,58px);text-align:center;color:#ffe600;text-shadow:4px 4px 0 #ff00a8,-3px -3px 0 #00cfff;animation:wob 1.1s infinite alternate}
+h1{font-size:clamp(30px,6vw,58px);text-align:center;text-shadow:4px 4px 0 #ff00a8,-3px -3px 0 #00cfff;animation:wob 1.1s infinite alternate,rainbow 2.2s linear infinite}
+@keyframes rainbow{0%{color:#ffe600}25%{color:#00ff41}50%{color:#ff00a8}75%{color:#00cfff}100%{color:#ffe600}}
+.marquee{overflow:hidden;white-space:nowrap;background:#20102e;color:#00ff41;font-weight:900;padding:6px 0;border:4px dashed #ffe600}
+.marquee span{display:inline-block;padding-left:100%;animation:scroll 14s linear infinite}
+@keyframes scroll{to{transform:translateX(-100%)}}
+.cursor{cursor:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28'><text y='22' font-size='22'>🧶</text></svg>"),auto}
 @keyframes wob{from{transform:rotate(-1.2deg) scale(1)}to{transform:rotate(1.2deg) scale(1.025)}}
 .blink{animation:blink .7s steps(2) infinite;color:#00ff41}@keyframes blink{50%{opacity:.15}}
 .card{background:#fff8dc;color:#20102e;border:6px dashed #ff00a8;border-radius:22px;padding:16px;margin:16px 0;box-shadow:10px 10px 0 #00cfff}
@@ -174,8 +198,19 @@ input,select{font:inherit;padding:8px;border:3px solid #20102e;border-radius:10p
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:720px){.grid{grid-template-columns:1fr}}
 .meter{height:26px;background:#20102e;border-radius:999px;overflow:hidden}.meter i{display:block;height:100%;background:repeating-linear-gradient(90deg,#ff00a8 0 18px,#ffe600 18px 36px,#00ff41 36px 54px)}
 small{color:#5b0036} .lights{text-align:center;font-size:26px;letter-spacing:8px}
-</style></head><body><div class="wrap">
+</style></head><body class="cursor"><div class="wrap">
+<div class="marquee"><span>🧶 GRANDMA PURL IS ON SHIFT ★ 75-DAY STREAK ★ TICK A ROW, IT WRITES A GITHUB ISSUE ★ NO TOKEN ON THE BOX ★ UGLIEST SWEATER OR BUST ★ 🧦</span></div>
 <div class="lights">🔴🟡🟢🔵🟣🔴🟡🟢🔵🟣</div>
+<p style="text-align:center"><button type="button" onclick="jingle()">🔔 JINGLE THE SWEATER</button></p>
+<script>
+function jingle(){try{var C=new(window.AudioContext||window.webkitAudioContext)();
+var notes=[659,659,659,659,659,659,659,784,523,587,659];
+notes.forEach(function(f,i){var o=C.createOscillator(),g=C.createGain();
+o.type='triangle';o.frequency.value=f;g.gain.value=0.12;
+o.connect(g);g.connect(C.destination);
+var t=C.currentTime+i*0.16;o.start(t);g.gain.exponentialRampToValueAtTime(0.001,t+0.15);o.stop(t+0.16);});
+}catch(e){}}
+</script>
 <h1>🧶 Grandma Purl's<br>Ugly Check-in Butler</h1>
 <p style="text-align:center;font-size:20px">A personal agent living on a Fly.io Sprite. It knits your daily check-ins &amp; expiry deadlines into a sweater so tacky, deadlines surrender on sight. <span class="blink">★ HACK-MAS 2026 ★</span></p>
 <div class="grid"><div class="card">__SWEATER__
